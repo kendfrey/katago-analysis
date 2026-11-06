@@ -116,6 +116,11 @@ impl Config {
         self.with("rootNumSymmetriesToSample", root_num_symmetries_to_sample)
     }
 
+    /// Sets the visit cap contempt.
+    pub fn with_visit_cap_contempt(self, visit_cap_contempt: u32) -> Self {
+        self.with("visitCapContempt", visit_cap_contempt)
+    }
+
     /// Sets the wide root noise.
     pub fn with_wide_root_noise(self, wide_root_noise: f64) -> Self {
         self.with("wideRootNoise", wide_root_noise)

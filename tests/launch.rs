@@ -128,6 +128,7 @@ async fn config() {
         .with_playout_doubling_advantage(3.0)
         .with_report_analysis_winrates_as(Side::SideToMove)
         .with_root_num_symmetries_to_sample(8)
+        .with_visit_cap_contempt(10)
         .with_wide_root_noise(1.0);
     let mut engine = Engine::launch(&launch_options().with_override_config(config)).unwrap();
     let mut lines = BufReader::new(engine.stderr.take().unwrap()).lines();
