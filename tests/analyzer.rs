@@ -72,6 +72,8 @@ async fn main() {
         test!(include_no_result_value, analyzer),
         test!(avoid_moves, analyzer),
         test!(allow_moves, analyzer),
+        test!(focus_moves, analyzer),
+        test!(focus_prob, analyzer),
         test!(override_settings, analyzer),
         test!(report_during_search_every, analyzer),
         test!(priority, analyzer),
@@ -432,6 +434,32 @@ async fn allow_moves(analyzer: &mut Analyzer) {
     let result = assert_matches!(analyzer.analyze(request).await, Ok(Some(r)) => r);
     assert_eq!(result.move_infos.len(), 1);
     assert_eq!(result.move_infos[0].mv, Move::Move(Coord(3, 3)));
+}
+
+async fn focus_moves(analyzer: &mut Analyzer) {
+    let request =
+        test_request().with_focus_moves(vec![Move::Move(Coord(9, 9)), Move::Move(Coord(15, 3))]);
+    let result = assert_matches!(analyzer.analyze(request).await, Ok(Some(r)) => r);
+    assert!(
+        result
+            .move_infos
+            .iter()
+            .any(|mv| mv.mv == Move::Move(Coord(9, 9)))
+    );
+}
+
+async fn focus_prob(analyzer: &mut Analyzer) {
+    let request = test_request()
+        .with_focus_moves(vec![Move::Move(Coord(9, 9)), Move::Move(Coord(15, 3))])
+        .with_focus_weights(vec![1.0, 0.1])
+        .with_focus_prob(0.9);
+    let result = assert_matches!(analyzer.analyze(request).await, Ok(Some(r)) => r);
+    assert!(
+        result
+            .move_infos
+            .iter()
+            .any(|mv| mv.mv == Move::Move(Coord(9, 9)) && mv.visits * 2 > result.root_info.visits)
+    );
 }
 
 async fn override_settings(analyzer: &mut Analyzer) {

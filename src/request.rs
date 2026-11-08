@@ -72,6 +72,15 @@ pub struct AnalysisRequest {
     /// Moves which are allowed. If specified, all other moves are forbidden.
     pub allow_moves: Option<Vec<RestrictedMoves>>,
 
+    /// Moves to give focused search.
+    pub focus_moves: Option<Vec<Move>>,
+
+    /// The relative proportion of focused search to give each focus move.
+    pub focus_weights: Option<Vec<f64>>,
+
+    /// The fraction of visits to spend on focused search.
+    pub focus_prob: Option<f64>,
+
     /// Config overrides for this request.
     pub override_settings: Option<Config>,
 
@@ -112,6 +121,9 @@ impl AnalysisRequest {
             include_no_result_value: false,
             avoid_moves: None,
             allow_moves: None,
+            focus_moves: None,
+            focus_weights: None,
+            focus_prob: None,
             override_settings: None,
             report_during_search_every: None,
             priority: None,
@@ -167,6 +179,11 @@ impl AnalysisRequest {
                     .map(|rm| rm.into_engine_restricted_moves(self.board_y_size))
                     .collect()
             }),
+            focus_moves: self
+                .focus_moves
+                .map(|m| m.into_iter().map(|m| m.to_gtp(self.board_y_size)).collect()),
+            focus_weights: self.focus_weights,
+            focus_prob: self.focus_prob,
             override_settings: self.override_settings,
             report_during_search_every: self.report_during_search_every,
             priority: self.priority,
@@ -273,6 +290,24 @@ impl AnalysisRequest {
     /// Sets moves which are allowed.
     pub fn with_allow_moves(mut self, allow_moves: Vec<RestrictedMoves>) -> Self {
         self.allow_moves = Some(allow_moves);
+        self
+    }
+
+    /// Gives the moves some focused search.
+    pub fn with_focus_moves(mut self, focus_moves: Vec<Move>) -> Self {
+        self.focus_moves = Some(focus_moves);
+        self
+    }
+
+    /// Sets the relative proportion of focused search to give each focus move.
+    pub fn with_focus_weights(mut self, focus_weights: Vec<f64>) -> Self {
+        self.focus_weights = Some(focus_weights);
+        self
+    }
+
+    /// Sets the fraction of visits to spend on focused search.
+    pub fn with_focus_prob(mut self, focus_prob: f64) -> Self {
+        self.focus_prob = Some(focus_prob);
         self
     }
 
@@ -457,6 +492,9 @@ mod tests {
                     until_depth: 2,
                 },
             ]),
+            focus_moves: Some(vec![Move::Move(Coord(9, 9)), Move::Move(Coord(15, 3))]),
+            focus_weights: Some(vec![1.0, 0.1]),
+            focus_prob: Some(0.9),
             override_settings: Some(
                 Config::new()
                     .with_max_visits(100)

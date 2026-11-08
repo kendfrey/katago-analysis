@@ -223,6 +223,15 @@ pub struct AnalysisRequest {
     /// Moves which are allowed. If specified, all other moves are forbidden.
     pub allow_moves: Option<Vec<RestrictedMoves>>,
 
+    /// Moves to give focused search.
+    pub focus_moves: Option<Vec<String>>,
+
+    /// The relative proportion of focused search to give each focus move.
+    pub focus_weights: Option<Vec<f64>>,
+
+    /// The fraction of visits to spend on focused search.
+    pub focus_prob: Option<f64>,
+
     /// Config overrides for this request.
     pub override_settings: Option<Config>,
 
@@ -269,6 +278,9 @@ impl AnalysisRequest {
             include_no_result_value: false,
             avoid_moves: None,
             allow_moves: None,
+            focus_moves: None,
+            focus_weights: None,
+            focus_prob: None,
             override_settings: None,
             report_during_search_every: None,
             priority: None,
@@ -384,6 +396,24 @@ impl AnalysisRequest {
         self
     }
 
+    /// Gives the moves some focused search.
+    pub fn with_focus_moves(mut self, focus_moves: Vec<String>) -> Self {
+        self.focus_moves = Some(focus_moves);
+        self
+    }
+
+    /// Sets the relative proportion of focused search to give each focus move.
+    pub fn with_focus_weights(mut self, focus_weights: Vec<f64>) -> Self {
+        self.focus_weights = Some(focus_weights);
+        self
+    }
+
+    /// Sets the fraction of visits to spend on focused search.
+    pub fn with_focus_prob(mut self, focus_prob: f64) -> Self {
+        self.focus_prob = Some(focus_prob);
+        self
+    }
+
     /// Overrides config settings for this request.
     pub fn with_override_settings(mut self, config: Config) -> Self {
         self.override_settings = Some(config);
@@ -476,6 +506,9 @@ mod tests {
                 moves: vec!["N9".to_string()],
                 until_depth: 10,
             }]),
+            focus_moves: Some(vec!["K10".to_string(), "Q16".to_string()]),
+            focus_weights: Some(vec![1.0, 0.1]),
+            focus_prob: Some(0.9),
             override_settings: Some(
                 Config::new()
                     .with_max_visits(100)

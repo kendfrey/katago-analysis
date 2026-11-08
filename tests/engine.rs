@@ -451,6 +451,39 @@ mod requests {
     }
 
     #[tokio::test]
+    async fn focus_moves() {
+        let mut engine = ENGINE.lock().await;
+        let request = test_request("focus_moves")
+            .with_focus_moves(vec!["K10".to_string(), "Q16".to_string()]);
+        engine.stdin.send(&Request::Analyze(request)).await.unwrap();
+
+        let response =
+            assert_matches!(engine.stdout.next().await, Some(Ok(Response::Analyze(r))) => r);
+        assert_eq!(response.id, "focus_moves");
+        assert!(response.move_infos.iter().any(|m| m.mv == "K10"));
+    }
+
+    #[tokio::test]
+    async fn focus_prob() {
+        let mut engine = ENGINE.lock().await;
+        let request = test_request("focus_prob")
+            .with_focus_moves(vec!["K10".to_string(), "Q16".to_string()])
+            .with_focus_weights(vec![1.0, 0.1])
+            .with_focus_prob(0.9);
+        engine.stdin.send(&Request::Analyze(request)).await.unwrap();
+
+        let response =
+            assert_matches!(engine.stdout.next().await, Some(Ok(Response::Analyze(r))) => r);
+        assert_eq!(response.id, "focus_prob");
+        assert!(
+            response
+                .move_infos
+                .iter()
+                .any(|m| m.mv == "K10" && m.visits * 2 > response.root_info.visits)
+        );
+    }
+
+    #[tokio::test]
     async fn override_settings() {
         let mut engine = ENGINE.lock().await;
         let request = test_request("override_settings")
