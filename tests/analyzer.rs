@@ -86,6 +86,9 @@ async fn main() {
         test!(terminate_positions, analyzer),
         test!(terminate_all, analyzer),
         test!(terminate_all_positions, analyzer),
+        test!(set_focus, analyzer),
+        test!(set_focus_for_game, analyzer),
+        test!(set_focus_for_positions, analyzer),
         test!(query_models, analyzer),
         test!(field_error, analyzer),
         test!(field_warning, analyzer),
@@ -631,6 +634,123 @@ async fn terminate_all_positions(analyzer: &mut Analyzer) {
     assert!(result1.contains_key(&2));
     assert_eq!(result2.len(), 1);
     assert!(result2.contains_key(&0));
+}
+
+async fn set_focus(analyzer: &mut Analyzer) {
+    let request = test_request()
+        .with_report_during_search_every(1.1)
+        .with_max_visits(10000)
+        .with_override_settings(Config::new().with_max_time(2.0));
+    let progress = analyzer.start_analyze(request).await.unwrap();
+
+    let progress = assert_matches!(progress.poll().await, ControlFlow::Continue(p) => p);
+    assert_matches!(progress.read().await.as_ref().map(|r| r.as_ref()), Ok(Some(r))
+        if !r.move_infos.iter().any(|m| m.mv == Move::Move(Coord(0, 0)))
+    );
+
+    assert_matches!(
+        analyzer
+            .set_focus(&progress, Some(vec![Move::Move(Coord(0, 0))]), None, None)
+            .await,
+        Ok(())
+    );
+
+    assert_matches!(progress.finish().await, Ok(Some(r))
+        if r.move_infos.iter().any(|m| m.mv == Move::Move(Coord(0, 0)))
+    );
+}
+
+async fn set_focus_for_game(analyzer: &mut Analyzer) {
+    let request = test_request()
+        .with_report_during_search_every(1.1)
+        .with_max_visits(10000)
+        .with_override_settings(Config::new().with_max_time(2.0));
+    let mut progress = analyzer.start_analyze_game(request).await.unwrap();
+
+    let position_1 = progress.positions_mut().remove(&1).unwrap();
+    progress.positions_mut().insert(
+        1,
+        assert_matches!(position_1.poll().await, ControlFlow::Continue(p) => p),
+    );
+
+    assert_matches!(
+        analyzer
+            .set_focus_for_game(
+                &progress,
+                Some(vec![Move::Move(Coord(0, 0)), Move::Move(Coord(0, 18))]),
+                Some(vec![0.9, 0.1]),
+                Some(0.9)
+            )
+            .await,
+        Ok(())
+    );
+
+    let results = progress.finish().await.unwrap();
+    assert!(
+        !results[&0]
+            .move_infos
+            .iter()
+            .any(|m| m.mv == Move::Move(Coord(0, 0)))
+    );
+    assert!(
+        results[&1]
+            .move_infos
+            .iter()
+            .any(|m| m.mv == Move::Move(Coord(0, 0)))
+    );
+    assert!(
+        results[&2]
+            .move_infos
+            .iter()
+            .any(|m| m.mv == Move::Move(Coord(0, 0)))
+    );
+}
+
+async fn set_focus_for_positions(analyzer: &mut Analyzer) {
+    let request = test_request()
+        .with_report_during_search_every(1.1)
+        .with_max_visits(10000)
+        .with_override_settings(Config::new().with_max_time(2.0));
+    let mut progress = analyzer.start_analyze_game(request).await.unwrap();
+
+    let position_1 = progress.positions_mut().remove(&1).unwrap();
+    progress.positions_mut().insert(
+        1,
+        assert_matches!(position_1.poll().await, ControlFlow::Continue(p) => p),
+    );
+
+    assert_matches!(
+        analyzer
+            .set_focus_for_positions(
+                &progress,
+                vec![0, 1],
+                Some(vec![Move::Move(Coord(0, 0)), Move::Move(Coord(0, 18))]),
+                Some(vec![0.9, 0.1]),
+                Some(0.9)
+            )
+            .await,
+        Ok(())
+    );
+
+    let results = progress.finish().await.unwrap();
+    assert!(
+        !results[&0]
+            .move_infos
+            .iter()
+            .any(|m| m.mv == Move::Move(Coord(0, 0)))
+    );
+    assert!(
+        results[&1]
+            .move_infos
+            .iter()
+            .any(|m| m.mv == Move::Move(Coord(0, 0)))
+    );
+    assert!(
+        !results[&2]
+            .move_infos
+            .iter()
+            .any(|m| m.mv == Move::Move(Coord(0, 0)))
+    );
 }
 
 async fn query_models(analyzer: &mut Analyzer) {

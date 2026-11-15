@@ -454,6 +454,7 @@ mod requests {
     async fn focus_moves() {
         let mut engine = ENGINE.lock().await;
         let request = test_request("focus_moves")
+            .with_max_visits(20)
             .with_focus_moves(vec!["K10".to_string(), "Q16".to_string()]);
         engine.stdin.send(&Request::Analyze(request)).await.unwrap();
 
@@ -762,6 +763,97 @@ mod requests {
                 if id == "terminate_all_turn_numbers.analyze"
             )
         ));
+    }
+
+    #[tokio::test]
+    async fn set_focus() {
+        let mut engine = ENGINE.lock().await;
+        let request = test_request("set_focus.analyze")
+            .with_report_during_search_every(1.1)
+            .with_max_visits(10000)
+            .with_override_settings(Config::new().with_max_time(2.0));
+        engine.stdin.send(&Request::Analyze(request)).await.unwrap();
+
+        assert_matches!(
+            engine.stdout.next().await,
+            Some(Ok(Response::Analyze(AnalysisResponse { id, move_infos, is_during_search, .. })))
+                if id == "set_focus.analyze" && is_during_search && !move_infos.iter().any(|m| m.mv == "A1")
+        );
+
+        engine
+            .stdin
+            .send(&Request::SetFocus {
+                id: "set_focus".to_string(),
+                target_id: "set_focus.analyze".to_string(),
+                turn_numbers: None,
+                focus_moves: Some(vec!["A1".to_string()]),
+                focus_weights: None,
+                focus_prob: None,
+            })
+            .await
+            .unwrap();
+
+        assert_matches!(
+            engine.stdout.next().await,
+            Some(Ok(Response::SetFocus { id, .. }))
+                if id == "set_focus"
+        );
+        assert_matches!(
+            engine.stdout.next().await,
+            Some(Ok(Response::Analyze(AnalysisResponse { id, move_infos, is_during_search, .. })))
+                if id == "set_focus.analyze" && !is_during_search && move_infos.iter().any(|m| m.mv == "A1")
+        );
+    }
+
+    #[tokio::test]
+    async fn set_focus_turn_numbers() {
+        let mut engine = ENGINE.lock().await;
+        let request = test_request("set_focus.analyze")
+            .with_analyze_turns(vec![1, 2])
+            .with_report_during_search_every(1.1)
+            .with_max_visits(10000)
+            .with_override_settings(Config::new().with_max_time(2.0));
+        engine.stdin.send(&Request::Analyze(request)).await.unwrap();
+
+        assert_matches!(
+            engine.stdout.next().await,
+            Some(Ok(Response::Analyze(AnalysisResponse { id, move_infos, is_during_search, turn_number, .. })))
+                if id == "set_focus.analyze" && turn_number == 1 && is_during_search && !move_infos.iter().any(|m| m.mv == "A1")
+        );
+
+        engine
+            .stdin
+            .send(&Request::SetFocus {
+                id: "set_focus".to_string(),
+                target_id: "set_focus.analyze".to_string(),
+                turn_numbers: Some(vec![2]),
+                focus_moves: Some(vec!["A1".to_string(), "A19".to_string()]),
+                focus_weights: Some(vec![0.9, 0.1]),
+                focus_prob: Some(0.9),
+            })
+            .await
+            .unwrap();
+
+        assert_matches!(
+            engine.stdout.next().await,
+            Some(Ok(Response::SetFocus { id, .. }))
+                if id == "set_focus"
+        );
+        assert_matches!(
+            engine.stdout.next().await,
+            Some(Ok(Response::Analyze(AnalysisResponse { id, move_infos, is_during_search, turn_number, .. })))
+                if id == "set_focus.analyze" && turn_number == 1 && !is_during_search && !move_infos.iter().any(|m| m.mv == "A1")
+        );
+        assert_matches!(
+            engine.stdout.next().await,
+            Some(Ok(Response::Analyze(AnalysisResponse { id, move_infos, is_during_search, turn_number, .. })))
+                if id == "set_focus.analyze" && turn_number == 2 && is_during_search && move_infos.iter().any(|m| m.mv == "A1")
+        );
+        assert_matches!(
+            engine.stdout.next().await,
+            Some(Ok(Response::Analyze(AnalysisResponse { id, move_infos, is_during_search, turn_number, .. })))
+                if id == "set_focus.analyze" && turn_number == 2 && !is_during_search && move_infos.iter().any(|m| m.mv == "A1")
+        );
     }
 
     #[tokio::test]

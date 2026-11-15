@@ -51,6 +51,27 @@ pub enum Request {
         turn_numbers: Option<Vec<usize>>,
     },
 
+    /// Change the focused search for a specific analysis request.
+    SetFocus {
+        /// The request ID.
+        id: String,
+
+        /// The ID of the request to change focus for.
+        target_id: String,
+
+        /// If provided, only change focus for the specified turn numbers.
+        turn_numbers: Option<Vec<usize>>,
+
+        /// Moves to give focused search. Omit this to cancel focus.
+        focus_moves: Option<Vec<String>>,
+
+        /// The relative proportion of focused search to give each focus move.
+        focus_weights: Option<Vec<f64>>,
+
+        /// The fraction of visits to spend on focused search.
+        focus_prob: Option<f64>,
+    },
+
     /// Request information about the available neural network models.
     QueryModels {
         /// The request ID.
@@ -105,6 +126,34 @@ impl From<Request> for Value {
                 }
                 value
             }
+            Request::SetFocus {
+                id,
+                target_id,
+                turn_numbers,
+                focus_moves,
+                focus_weights,
+                focus_prob,
+            } => {
+                let mut value = json!({
+                    "id": id,
+                    "action": "set_focus",
+                    "targetId": target_id,
+                });
+                let map = value.as_object_mut().expect("value should be an object");
+                if let Some(turn_numbers) = turn_numbers {
+                    map.insert("turnNumbers".to_string(), json!(turn_numbers));
+                }
+                if let Some(focus_moves) = focus_moves {
+                    map.insert("focusMoves".to_string(), json!(focus_moves));
+                }
+                if let Some(focus_weights) = focus_weights {
+                    map.insert("focusWeights".to_string(), json!(focus_weights));
+                }
+                if let Some(focus_prob) = focus_prob {
+                    map.insert("focusProb".to_string(), json!(focus_prob));
+                }
+                value
+            }
             Request::QueryModels { id } => json!({
                 "id": id,
                 "action": "query_models",
@@ -120,6 +169,10 @@ impl TryFrom<Value> for Request {
         deserialize_field!(id, String);
         deserialize_field!(terminate_id, String);
         deserialize_field!(turn_numbers, Option<Vec<usize>>);
+        deserialize_field!(target_id, String);
+        deserialize_field!(focus_moves, Option<Vec<String>>);
+        deserialize_field!(focus_weights, Option<Vec<f64>>);
+        deserialize_field!(focus_prob, Option<f64>);
         match value.get("action").and_then(|v| v.as_str()) {
             Some("query_version") => Ok(Request::QueryVersion { id: id(&value)? }),
             Some("clear_cache") => Ok(Request::ClearCache { id: id(&value)? }),
@@ -131,6 +184,14 @@ impl TryFrom<Value> for Request {
             Some("terminate_all") => Ok(Request::TerminateAll {
                 id: id(&value)?,
                 turn_numbers: turn_numbers(&value)?,
+            }),
+            Some("set_focus") => Ok(Request::SetFocus {
+                id: id(&value)?,
+                target_id: target_id(&value)?,
+                turn_numbers: turn_numbers(&value)?,
+                focus_moves: focus_moves(&value)?,
+                focus_weights: focus_weights(&value)?,
+                focus_prob: focus_prob(&value)?,
             }),
             Some("query_models") => Ok(Request::QueryModels { id: id(&value)? }),
             _ => serde_json::from_value(value).map(Request::Analyze),
@@ -577,6 +638,33 @@ mod tests {
         let request = Request::TerminateAll {
             id: "request1".to_string(),
             turn_numbers: Some(vec![0, 1]),
+        };
+        let serialized = serde_json::to_string(&request).unwrap();
+        let deserialized: Request = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(request, deserialized);
+    }
+
+    #[test]
+    fn set_focus_serialize_deserialize() {
+        let request = Request::SetFocus {
+            id: "request1".to_string(),
+            target_id: "target1".to_string(),
+            turn_numbers: None,
+            focus_moves: None,
+            focus_weights: None,
+            focus_prob: None,
+        };
+        let serialized = serde_json::to_string(&request).unwrap();
+        let deserialized: Request = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(request, deserialized);
+
+        let request = Request::SetFocus {
+            id: "request1".to_string(),
+            target_id: "target1".to_string(),
+            turn_numbers: Some(vec![0, 1]),
+            focus_moves: Some(vec!["K10".to_string(), "pass".to_string()]),
+            focus_weights: Some(vec![0.5, 0.5]),
+            focus_prob: Some(0.9),
         };
         let serialized = serde_json::to_string(&request).unwrap();
         let deserialized: Request = serde_json::from_str(&serialized).unwrap();

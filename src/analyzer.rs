@@ -328,6 +328,95 @@ impl<W: WarningHandling> Analyzer<W> {
         receiver.finish().await
     }
 
+    /// Gives the moves some focused search.
+    pub async fn set_focus(
+        &mut self,
+        progress: &AnalysisProgress,
+        focus_moves: Option<Vec<Move>>,
+        focus_weights: Option<Vec<f64>>,
+        focus_prob: Option<f64>,
+    ) -> WarningResult<(), W> {
+        self.set_focus_impl(
+            progress.id.clone(),
+            Some(vec![progress.turn_number]),
+            focus_moves,
+            focus_weights,
+            focus_prob,
+        )
+        .await
+    }
+
+    /// Gives the moves some focused search for all positions in a game.
+    pub async fn set_focus_for_game(
+        &mut self,
+        progress: &GameAnalysisProgress,
+        focus_moves: Option<Vec<Move>>,
+        focus_weights: Option<Vec<f64>>,
+        focus_prob: Option<f64>,
+    ) -> WarningResult<(), W> {
+        self.set_focus_impl(
+            progress.id.clone(),
+            None,
+            focus_moves,
+            focus_weights,
+            focus_prob,
+        )
+        .await
+    }
+
+    /// Gives the moves some focused search for the specified positions in a game.
+    pub async fn set_focus_for_positions(
+        &mut self,
+        progress: &GameAnalysisProgress,
+        turn_numbers: Vec<usize>,
+        focus_moves: Option<Vec<Move>>,
+        focus_weights: Option<Vec<f64>>,
+        focus_prob: Option<f64>,
+    ) -> WarningResult<(), W> {
+        self.set_focus_impl(
+            progress.id.clone(),
+            Some(turn_numbers),
+            focus_moves,
+            focus_weights,
+            focus_prob,
+        )
+        .await
+    }
+
+    async fn set_focus_impl(
+        &mut self,
+        target_id: String,
+        turn_numbers: Option<Vec<usize>>,
+        focus_moves: Option<Vec<Move>>,
+        focus_weights: Option<Vec<f64>>,
+        focus_prob: Option<f64>,
+    ) -> WarningResult<(), W> {
+        let id = self.generate_id();
+        let (sender, receiver) = channel(W::ok(()));
+
+        let mut pending = self.pending_requests.write().await;
+        let Some(board_height) = pending.requests.get(&target_id).as_ref().map(|r| r.height) else {
+            // If the pending request has already finished, the request would be a no-op anyway, so since we don't have
+            // enough information to do the GTP conversion, just give up and return early.
+            return W::ok(());
+        };
+        self.stdin
+            .send(&engine::Request::SetFocus {
+                id: id.clone(),
+                target_id,
+                turn_numbers,
+                focus_moves: focus_moves
+                    .map(|m| m.into_iter().map(|m| m.to_gtp(board_height)).collect()),
+                focus_weights,
+                focus_prob,
+            })
+            .await?;
+        pending.set_focus_requests.insert(id, sender);
+        drop(pending);
+
+        receiver.finish().await
+    }
+
     /// Requests information about the available neural network models.
     pub async fn query_models(&mut self) -> WarningResult<Vec<Model>, W> {
         let id = self.generate_id();
@@ -446,6 +535,11 @@ async fn handle_responses<W: WarningHandling>(
                     sender.send_modify(|r| W::set_result(r, ())).await;
                 }
             }
+            engine::Response::SetFocus { id, .. } => {
+                if let Some(sender) = pending.write().await.set_focus_requests.remove(&id) {
+                    sender.send_modify(|r| W::set_result(r, ())).await;
+                }
+            }
             engine::Response::QueryModels { id, models } => {
                 if let Some(sender) = pending.write().await.query_models_requests.remove(&id) {
                     sender.send_modify(|r| W::set_result(r, models)).await;
@@ -480,6 +574,7 @@ async fn handle_responses<W: WarningHandling>(
     pending.clear_cache_requests.clear();
     pending.terminate_requests.clear();
     pending.terminate_all_requests.clear();
+    pending.set_focus_requests.clear();
     pending.query_models_requests.clear();
 }
 
@@ -508,6 +603,7 @@ struct PendingRequests<W: WarningHandling = WarningsAsErrors> {
     clear_cache_requests: HashMap<String, Sender<WarningResult<(), W>>>,
     terminate_requests: HashMap<String, Sender<WarningResult<(), W>>>,
     terminate_all_requests: HashMap<String, Sender<WarningResult<(), W>>>,
+    set_focus_requests: HashMap<String, Sender<WarningResult<(), W>>>,
     query_models_requests: HashMap<String, Sender<WarningResult<Vec<Model>, W>>>,
 }
 
@@ -532,6 +628,10 @@ impl<W: WarningHandling> PendingRequests<W> {
         }
 
         for (_, sender) in self.terminate_all_requests.drain() {
+            sender.send_err(error.clone()).await;
+        }
+
+        for (_, sender) in self.set_focus_requests.drain() {
             sender.send_err(error.clone()).await;
         }
 
@@ -560,6 +660,10 @@ impl<W: WarningHandling> PendingRequests<W> {
         }
 
         if let Some(sender) = self.terminate_all_requests.remove(id) {
+            sender.send_err(error.clone()).await;
+        }
+
+        if let Some(sender) = self.set_focus_requests.remove(id) {
             sender.send_err(error.clone()).await;
         }
 
@@ -601,6 +705,12 @@ impl<W: WarningHandling> PendingRequests<W> {
                 .await;
         }
 
+        if let Some(sender) = self.set_focus_requests.get(id) {
+            sender
+                .send_modify(|r| W::add_warning(r, warning.clone()))
+                .await;
+        }
+
         if let Some(sender) = self.query_models_requests.get(id) {
             sender
                 .send_modify(|r| W::add_warning(r, warning.clone()))
@@ -623,6 +733,7 @@ where
             .field("clear_cache_requests", &self.clear_cache_requests)
             .field("terminate_requests", &self.terminate_requests)
             .field("terminate_all_requests", &self.terminate_all_requests)
+            .field("set_focus_requests", &self.set_focus_requests)
             .field("query_models_requests", &self.query_models_requests)
             .finish()
     }
@@ -641,6 +752,7 @@ where
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PendingRequest")
             .field("positions", &self.positions)
+            .field("width", &self.width)
             .field("height", &self.height)
             .finish()
     }
