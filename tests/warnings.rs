@@ -47,7 +47,10 @@ async fn return_warnings() {
     assert_eq!(result.turn_number, 2);
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].field, "overrideSettings");
-    assert_eq!(warnings[0].warning, "Unknown config params: foo");
+    assert_eq!(
+        warnings[0].warning,
+        "Unknown config params, or params that cannot be changed per query: foo"
+    );
 }
 
 #[tokio::test]

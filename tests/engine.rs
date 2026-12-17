@@ -915,7 +915,8 @@ mod requests {
         assert_matches!(
             engine.stdout.next().await,
             Some(Ok(Response::FieldWarning { id, field, warning }))
-                if id == "field_warning" && field == "overrideSettings" && warning == "Unknown config params: foo"
+                if id == "field_warning" && field == "overrideSettings"
+                    && warning == "Unknown config params, or params that cannot be changed per query: foo"
         );
         assert_matches!(
             engine.stdout.next().await,
